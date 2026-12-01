@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gmailfilter</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8; --panel: #ffffff; --fg: #1b1e23; --muted: #6b7280;
+    --border: #dfe3e8; --accent: #2f6fed; --accent-soft: #2f6fed1a;
+    --success: #1a7f37; --success-soft: #1a7f371a;
+    --error: #c62828; --error-soft: #c628281a;
+    --shadow: 0 1px 2px #00000014;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101317; --panel: #191d23; --fg: #e6e8ea; --muted: #98a0aa;
+      --border: #2b313a; --accent: #6ea8fe; --accent-soft: #6ea8fe26;
+      --success: #56c271; --success-soft: #56c27126;
+      --error: #f27272; --error-soft: #f2727226;
+      --shadow: 0 1px 2px #00000040;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, sans-serif; font-size: 14px; color: var(--fg);
+    background: var(--bg); margin: 0; display: flex; flex-direction: column; height: 100vh;
+  }
+  button {
+    font: inherit; color: var(--fg); background: var(--panel);
+    border: 1px solid var(--border); border-radius: 8px; padding: .4em .9em;
+    cursor: pointer; box-shadow: var(--shadow);
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  input {
+    font: inherit; color: var(--fg); background: var(--panel);
+    border: 1px solid var(--border); border-radius: 8px; padding: .45em .8em;
+  }
+  input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  kbd {
+    font-family: ui-monospace, monospace; font-size: .82em; color: var(--fg);
+    background: var(--bg); border: 1px solid var(--border); border-bottom-width: 2px;
+    border-radius: 5px; padding: .05em .5em; white-space: nowrap;
+  }
+  .muted { color: var(--muted); }
+
+  header {
+    display: flex; gap: .8em; align-items: center; flex-wrap: wrap;
+    padding: .6em 1.1em; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .brand { font-weight: 700; }
+  .badges { display: flex; gap: .4em; align-items: center; flex-wrap: wrap; }
+  .badge {
+    padding: .18em .65em; border-radius: 999px; font-size: .85em;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .badge.t { background: var(--bg); border: 1px solid var(--border); color: var(--muted); }
+  .badge.k { background: var(--success-soft); color: var(--success); }
+  .badge.x { background: var(--error-soft); color: var(--error); }
+  .badge.busy { background: var(--accent-soft); color: var(--accent); display: none; }
+  .badge.busy.show { display: inline-block; }
+  #searchbox { margin-left: auto; width: 22em; }
+
+  nav.tabs {
+    display: flex; gap: .6em; align-items: center;
+    padding: .5em 1.1em; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .seg {
+    display: flex; gap: 2px; padding: 3px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
+  }
+  .seg button {
+    border: none; background: transparent; border-radius: 7px;
+    padding: .35em .9em; color: var(--muted); box-shadow: none;
+  }
+  .seg button:hover { color: var(--fg); }
+  .seg button.active { background: var(--panel); color: var(--fg); font-weight: 600; box-shadow: var(--shadow); }
+  #selall { margin-left: auto; }
+
+  .toolbar { display: flex; gap: .6em; padding: .5em 1.1em .2em; align-items: center; flex-wrap: wrap; background: var(--panel); }
+  .toolbar input { flex: 1; }
+  .rules {
+    display: flex; gap: .4em; padding: .1em 1.1em .5em; flex-wrap: wrap; align-items: center;
+    min-height: 1.6em; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .rules:empty { display: none; }
+  .rules .chip {
+    border: 1px solid var(--border); border-radius: 999px; padding: .15em .7em;
+    font-size: .85em; cursor: pointer; background: var(--bg);
+  }
+  .rules .chip:hover { border-color: var(--error); color: var(--error); }
+  .rules .chip .m { color: var(--muted); }
+
+  main { flex: 1; overflow: auto; padding: .7em 1.1em; }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td {
+    text-align: left; padding: .45em .7em; white-space: nowrap;
+    border-bottom: 1px solid var(--border); background: var(--panel);
+  }
+  th {
+    cursor: pointer; user-select: none; position: sticky; top: 0; z-index: 1;
+    color: var(--muted); font-size: .82em; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+    border-bottom: 2px solid var(--border);
+  }
+  td.value { overflow: hidden; text-overflow: ellipsis; max-width: 32em; white-space: normal; }
+  td.empty { color: var(--muted); font-style: italic; white-space: normal; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--bg); }
+  tr.cursor td { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  tr.mark  td { background: var(--accent-soft); }
+  tr.mark.cursor td { background: var(--accent-soft); }
+  td.sel, th.sel { width: 2.1em; text-align: center; }
+  .cb {
+    display: inline-block; width: 1em; height: 1em; vertical-align: -.15em;
+    border: 1.5px solid var(--muted); border-radius: .28em; cursor: pointer;
+  }
+  .cb.on { background: var(--accent); border-color: var(--accent); }
+  .cb.on::after { content: "✓"; color: #fff; font-size: .72em; display: block; text-align: center; line-height: 1.4; }
+  .pill { display: inline-block; padding: .1em .6em; border-radius: 999px; font-size: .8em; white-space: nowrap; }
+  .pill.k { background: var(--success-soft); color: var(--success); }
+  .pill.x { background: var(--error-soft); color: var(--error); }
+
+  #preview {
+    margin: 0 1.1em .7em; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: .8em 1em; font-family: ui-monospace, monospace;
+    font-size: .85em; white-space: pre-wrap; max-height: 40vh; overflow: auto; display: none;
+  }
+  #preview.show { display: block; }
+
+  #overlay {
+    position: fixed; inset: 0; background: #00000066; z-index: 50;
+    display: none; align-items: center; justify-content: center; padding: 2em;
+  }
+  #overlay.show { display: flex; }
+  #overlay .card {
+    background: var(--panel); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 12px; padding: 1.3em 1.6em; width: 100%; max-width: 44em;
+    box-shadow: 0 16px 48px #00000059;
+  }
+  #overlay h2 { margin: 0 0 .8em; font-size: 1.05em; }
+  #overlay table { width: auto; }
+  #overlay th { border: none; position: static; background: none; cursor: default; }
+  #overlay td { border: none; background: none; padding: .28em 1.2em .28em 0; white-space: normal; }
+  #overlay .close { float: right; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">gmailfilter</span>
+  <span class="badges" id="summary"></span>
+  <span class="badge busy" id="busy">working…</span>
+  <button id="undo" title="u">↩ undo</button>
+  <input id="searchbox" placeholder="search all groups (/) — queries the server">
+</header>
+<nav class="tabs">
+  <div class="seg" id="tabs">
+    <button data-tab="addr">1 Sender</button>
+    <button data-tab="domain">2 Domain</button>
+    <button data-tab="list">3 Mailing&nbsp;list</button>
+    <button data-tab="label">4 Label</button>
+    <button data-tab="size">5 Size</button>
+  </div>
+  <span id="selinfo" class="muted"></span>
+  <button id="selall" title="a">Select all</button>
+</nav>
+<div class="toolbar">
+  <input id="rulebox" placeholder="regex rule, e.g. ^\[GitHub\] — enter to add as exclusion">
+  <span id="rulehint" class="muted"></span>
+</div>
+<div class="rules" id="rules"></div>
+<main><table id="tbl"><thead id="thead"></thead><tbody id="tbody"></tbody></table></main>
+<div id="preview"></div>
+<div id="overlay"></div>
+
+<script>
+"use strict";
+const state = {
+  tab: "addr", order: "count",
+  rows: [], cursorIdx: -1,
+  // Marks survive reloads and search: keyed by row value (stats) or message id
+  // (group view), never by index.
+  marked: new Set(),           // "v:<value>" | "m:<id>"
+  view: "stats",               // stats | group
+  group: null,                 // {by, value}
+  groupRows: [], groupCursor: null, groupDone: false,
+  search: "",
+  // Stats page size. The leaderboard is one covering-index pass whatever the
+  // cap (measured: 200 and 500 rows both ~45ms over 300k messages), so the
+  // wider cap costs nothing. Search is server-side, so a group outside the
+  // page stays reachable.
+  statsLimit: 500,
+};
+
+const $ = id => document.getElementById(id);
+const kindOfTab = { addr: "addr", domain: "domain", list: "list", label: "label" };
+
+// Exclusion kind/value for one row. Group/message rows map to the single
+// message; stats rows map to their group, except size buckets, which exclude
+// exactly that bucket ("bucket lo:hi") — a threshold on the smallest bucket
+// would drop the whole corpus.
+function rowExclFor(r) {
+  if (!r) return null;
+  if (state.view !== "stats") return { kind: "message", value: String(r.id) };
+  if (state.tab === "size") return { kind: "bucket", value: r.value };
+  return { kind: kindOfTab[state.tab], value: r.value };
+}
+function currentRows() { return state.view === "stats" ? visibleRows() : state.groupRows; }
+const markKey = (r, view) => view === "group" ? "m:" + r.id : "v:" + r.value;
+
+// ---------- data fetch ----------
+async function api(path, opts) {
+  const r = await fetch(path, opts && { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(opts) });
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || r.statusText); }
+  return r.json();
+}
+
+// Mutations are the slow part of the UI: one adds a rule (a scan of the corpus
+// for its match count), so a burst of keystrokes must not fire overlapping
+// reloads. pending counts in-flight writes for the busy badge; the token in
+// loadStats/loadGroup drops responses that a newer one has already replaced.
+let pending = 0;
+function busy(on) {
+  pending += on ? 1 : -1;
+  $("busy").classList.toggle("show", pending > 0);
+}
+
+// applyChanges sends one batched mutation: one request, one commit, one undo
+// step, whatever the row count.
+async function applyChanges(list) {
+  busy(true);
+  try {
+    await api("/api/changes", { changes: list });
+  } finally {
+    busy(false);
+  }
+  state.marked.clear();
+  await Promise.all([loadHeader(), refresh()]);
+}
+
+let statsToken = 0;
+async function loadHeader() {
+  const s = await api("/api/summary");
+  $("summary").innerHTML =
+    `<span class="badge t"><b>${fmt(s.total)}</b> total · ${fmtBytes(s.totalSize)}</span>` +
+    `<span class="badge k">${fmt(s.kept)} kept · ${fmtBytes(s.keptSize)}</span>` +
+    `<span class="badge x">${fmt(s.excluded)} excluded · ${fmtBytes(s.excludedSize)}</span>`;
+  await loadRules();
+}
+
+// loadRules renders toolbar-added regex/size exclusions as chips; clicking one
+// removes it (group exclusions are managed from their own stats rows instead).
+async function loadRules() {
+  const rules = await api("/api/rules");
+  const el = $("rules");
+  el.innerHTML = "";
+  for (const r of rules) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    const label = r.kind === "rule" ? `/${r.value}/`
+      : `bucket ${fmtBucket(r.value)}`;
+    chip.innerHTML = `${esc(label)} <span class="m">${fmt(r.count)} · ✕</span>`;
+    chip.title = "click to remove this rule";
+    chip.addEventListener("click", async () => {
+      try {
+        await applyChanges([{ action: "include", kind: r.kind, value: r.value }]);
+        hint(`removed ${label}`);
+      } catch (err) { hint(err.message); }
+    });
+    el.appendChild(chip);
+  }
+}
+
+async function loadStats() {
+  const tok = ++statsToken;
+  // q goes to the server: the leaderboard is capped at statsLimit rows, so
+  // narrowing the loaded page could never surface a sender beyond it.
+  const q = state.tab === "size" ? "" : state.search;
+  const rows = await api(`/api/stats?by=${state.tab}&order=${state.order}&limit=${state.statsLimit}&q=${encodeURIComponent(q)}`);
+  if (tok !== statsToken) return; // a newer reload already rendered
+  // Keep the cursor on the same row index: triage flows (j j d d ...) rely on
+  // the row under the cursor staying put after each exclusion.
+  state.rows = rows;
+  state.cursorIdx = state.cursorIdx >= 0 ? Math.min(state.cursorIdx, rows.length - 1) : (rows.length ? 0 : -1);
+  renderStats();
+}
+
+async function loadGroup(reset) {
+  if (!state.group || state.groupLoading) return;
+  state.groupLoading = true;
+  try {
+    const cur = reset ? "" : (state.groupCursor ?? "");
+    const data = await api(`/api/messages?by=${state.group.by}&value=${encodeURIComponent(state.group.value)}&cursor=${encodeURIComponent(cur)}&limit=100`);
+    if (reset) state.groupRows = [];
+    state.groupRows.push(...data.messages);
+    state.groupCursor = data.cursor;
+    state.groupDone = !data.cursor;
+    if (reset) state.cursorIdx = state.groupRows.length ? 0 : -1;
+    renderGroup();
+  } finally { state.groupLoading = false; }
+}
+
+// ---------- rendering ----------
+function fmt(n) { return Number(n ?? 0).toLocaleString(); }
+function fmtBytes(n) {
+  if (n >= 1 << 30) return (n / (1 << 30)).toFixed(1) + " GiB";
+  if (n >= 1 << 20) return (n / (1 << 20)).toFixed(1) + " MiB";
+  if (n >= 1 << 10) return (n / (1 << 10)).toFixed(1) + " KiB";
+  return n + " B";
+}
+function fmtDate(unix) { return unix ? new Date(unix * 1000).toISOString().slice(0, 10) : "—"; }
+
+// visibleRows narrows only the size tab, whose handful of byte buckets is never
+// truncated and is therefore filtered locally. The other tabs send the query to
+// the server, so state.rows already holds exactly the matching groups.
+function visibleRows() {
+  if (state.tab !== "size" || !state.search) return state.rows;
+  const q = state.search.toLowerCase();
+  return state.rows.filter(r => String(fmtBucket(r.value)).toLowerCase().includes(q));
+}
+
+// statExcluded drives the row's state pill: the group's entire membership is
+// gone for fully-excluded groups; partially-excluded groups read as such.
+function statExcluded(r) { return r.excludedCount >= r.count; }
+
+function statePill(excluded, partial) {
+  if (excluded) return `<span class="pill x">excluded</span>`;
+  if (partial) return `<span class="pill x">${fmt(partial)} excluded</span>`;
+  return `<span class="pill k">kept</span>`;
+}
+
+function renderStats() {
+  $("thead").innerHTML = `<tr><th class="sel"><span class="cb" id="hcb"></span></th><th>group</th><th onclick="setOrder('count')">msgs ↑</th><th onclick="setOrder('size')">size ↑</th><th>first</th><th>last</th><th>state</th></tr>`;
+  const rows = visibleRows();
+  const tb = $("tbody");
+  tb.innerHTML = "";
+  for (const [i, r] of rows.entries()) {
+    const tr = document.createElement("tr");
+    tr.dataset.idx = i;
+    if (state.marked.has(markKey(r, "stats"))) tr.classList.add("mark");
+    tr.innerHTML = `<td class="sel"><span class="cb${state.marked.has(markKey(r, "stats")) ? " on" : ""}"></span></td>` +
+      `<td class="value">${esc(state.tab === "size" ? fmtBucket(r.value) : r.value)}</td><td>${fmt(r.count)}</td><td>${fmtBytes(r.size)}</td><td>${fmtDate(r.first)}</td><td>${fmtDate(r.last)}</td>` +
+      `<td>${statePill(statExcluded(r), statExcluded(r) ? 0 : r.excludedCount)}</td>`;
+    tb.appendChild(tr);
+  }
+  // A server-side search can legitimately match nothing; say so rather than
+  // leaving a blank table.
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const msg = state.search ? "no groups match " + esc(state.search) : "no messages ingested yet";
+    tr.innerHTML = `<td colspan="7" class="empty">${msg}</td>`;
+    tb.appendChild(tr);
+  }
+  paintCursor();
+  updateSel();
+}
+
+function renderGroup() {
+  $("thead").innerHTML = `<tr><th class="sel"><span class="cb" id="hcb"></span></th><th>id</th><th>date</th><th>from</th><th>subject</th><th>size</th><th>state</th></tr>`;
+  const tb = $("tbody");
+  tb.innerHTML = "";
+  for (const [i, m] of state.groupRows.entries()) {
+    const tr = document.createElement("tr");
+    tr.dataset.idx = i;
+    if (state.marked.has(markKey(m, "group"))) tr.classList.add("mark");
+    tr.innerHTML = `<td class="sel"><span class="cb${state.marked.has(markKey(m, "group")) ? " on" : ""}"></span></td>` +
+      `<td>${m.id}</td><td>${fmtDate(m.date)}</td><td class="value">${esc(m.from_addr)}</td><td class="value">${esc(m.subject)}</td><td>${fmtBytes(m.size)}</td>` +
+      `<td>${statePill(m.excluded, 0)}</td>`;
+    tb.appendChild(tr);
+  }
+  paintCursor();
+  updateSel();
+}
+
+function paintCursor() {
+  const rows = $("tbody").children;
+  for (const tr of rows) tr.classList.toggle("cursor", +tr.dataset.idx === state.cursorIdx);
+  const cur = rows[state.cursorIdx];
+  if (cur) cur.scrollIntoView({ block: "nearest" });
+}
+
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+// ---------- marking ----------
+function toggleMark(row) {
+  const k = markKey(row, state.view);
+  state.marked.has(k) ? state.marked.delete(k) : state.marked.add(k);
+  repaintMarks();
+}
+function repaintMarks() {
+  const rows = currentRows();
+  for (const tr of $("tbody").children) {
+    const row = rows[+tr.dataset.idx];
+    if (!row) continue;
+    const on = state.marked.has(markKey(row, state.view));
+    tr.classList.toggle("mark", on);
+    const cb = tr.querySelector(".cb");
+    if (cb) cb.classList.toggle("on", on);
+  }
+  updateSel();
+}
+function markedRows() { return currentRows().filter(r => state.marked.has(markKey(r, state.view))); }
+function toggleAll() {
+  const rows = currentRows();
+  const keys = rows.map(r => markKey(r, state.view));
+  const all = keys.length > 0 && keys.every(k => state.marked.has(k));
+  for (const k of keys) all ? state.marked.delete(k) : state.marked.add(k);
+  repaintMarks();
+}
+function updateSel() {
+  const n = markedRows().length;
+  const vis = currentRows().length;
+  $("selinfo").textContent = n ? `${fmt(n)} of ${fmt(vis)} marked` : "";
+  $("selall").textContent = n > 0 && n === vis ? "Select none" : "Select all";
+  const hcb = $("hcb");
+  if (hcb) hcb.classList.toggle("on", n > 0 && n === vis);
+}
+
+// ---------- actions ----------
+async function undo() {
+  busy(true);
+  let res;
+  try {
+    res = await api("/api/undo", {});
+  } finally {
+    busy(false);
+  }
+  if (res.ok) {
+    await Promise.all([loadHeader(), refresh()]);
+    hint("undone");
+  } else {
+    hint(res.reason || "nothing to undo");
+  }
+}
+function hint(msg) {
+  const el = $("rulehint"); el.textContent = msg;
+  clearTimeout(hint._t); hint._t = setTimeout(() => el.textContent = "", 2500);
+}
+
+function refresh() {
+  if (state.view === "stats") return loadStats();
+  return loadGroup(true).then(loadStats);
+}
+
+// ---------- order / tabs ----------
+function setOrder(o) { state.order = o; loadStats(); }
+function setTab(t) {
+  state.tab = t; state.view = "stats"; state.marked.clear();
+  for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === t);
+  loadStats();
+}
+
+// ---------- keyboard ----------
+document.addEventListener("keydown", async e => {
+  // Help overlay is modal: ? / Esc / Enter close it, even from an input.
+  if ($("overlay").classList.contains("show")) {
+    if (e.key === "?" || e.key === "Escape" || e.key === "Enter") {
+      $("overlay").classList.remove("show");
+      e.preventDefault();
+    }
+    return;
+  }
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") {
+    if (e.key === "Escape") e.target.blur();
+    return;
+  }
+  const rows = currentRows();
+  const row = rows[state.cursorIdx];
+  switch (e.key) {
+    case "j": case "ArrowDown":
+      if (state.cursorIdx < rows.length - 1) { state.cursorIdx++; paintCursor(); } e.preventDefault(); break;
+    case "k": case "ArrowUp":
+      if (state.cursorIdx > 0) { state.cursorIdx--; paintCursor(); } e.preventDefault(); break;
+    case "g": state.cursorIdx = 0; paintCursor(); e.preventDefault(); break;
+    case "G": state.cursorIdx = rows.length - 1; paintCursor(); e.preventDefault(); break;
+    case "Enter":
+      if (state.view === "stats" && row) openGroup(row);
+      else if (state.view === "group" && row) openPreview(row);
+      e.preventDefault(); break;
+    case "Escape":
+      if (state.view === "group") { closeGroup(); e.preventDefault(); }
+      break;
+    case "x": case " ":
+      if (row) toggleMark(row);
+      e.preventDefault(); break;
+    case "a": toggleAll(); e.preventDefault(); break;
+    case "d": case "s": case "m": {
+      if (!row) break;
+      const sel = markedRows();
+      const targets = sel.length ? sel : [row];
+      const changes = targets.map(r => ({
+        action: e.key === "d" ? "exclude" : e.key === "s" ? "include"
+          : (statExcludedOr(r) ? "include" : "exclude"),
+        ...rowExclFor(r),
+      }));
+      try {
+        busy(true);
+        try {
+          await api("/api/changes", { changes });
+        } finally {
+          busy(false);
+        }
+        state.marked.clear();
+        if (state.view === "group") {
+          // Patch verdicts in place: refetching the group page would reset the
+          // scroll position mid-triage.
+          const want = e.key === "d" ? true : e.key === "s" ? false : null;
+          for (const r of targets) r.excluded = want === null ? !r.excluded : want;
+          renderGroup();
+          loadHeader().catch(err => hint(err.message));
+        } else {
+          await Promise.all([loadHeader(), loadStats()]);
+        }
+      } catch (err) {
+        hint(err.message);
+      }
+      e.preventDefault();
+      break;
+    }
+    case "1": setTab("addr"); break;
+    case "2": setTab("domain"); break;
+    case "3": setTab("list"); break;
+    case "4": setTab("label"); break;
+    case "5": setTab("size"); break;
+    case "/": $("searchbox").focus(); e.preventDefault(); break;
+    case "u": undo(); e.preventDefault(); break;
+    case "?": showHelp(); e.preventDefault(); break;
+  }
+});
+function statExcludedOr(row) {
+  return state.view === "stats" ? statExcluded(row) : row.excluded;
+}
+
+// ---------- mouse ----------
+$("tbody").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-idx]");
+  if (!tr) return;
+  const row = currentRows()[+tr.dataset.idx];
+  if (!row) return;
+  if (e.target.closest(".sel")) toggleMark(row);
+  else { state.cursorIdx = +tr.dataset.idx; paintCursor(); }
+});
+$("thead").addEventListener("click", e => { if (e.target.closest(".sel")) toggleAll(); });
+$("selall").addEventListener("click", toggleAll);
+
+// ---------- group / preview ----------
+$("tbl").closest("main")?.addEventListener("scroll", e => {
+  if (state.view !== "group" || state.groupDone) return;
+  const el = e.target;
+  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40) loadGroup(false);
+});
+function openGroup(row) {
+  state.view = "group";
+  state.marked.clear();
+  state.group = { by: state.tab, value: row.value };
+  state.groupRows = []; state.groupCursor = null;
+  document.title = `gmailfilter — ${state.tab === "size" ? fmtBucket(row.value) : row.value}`;
+  loadGroup(true);
+}
+function fmtBucket(v) {
+  const [lo, hi] = String(v).split(":");
+  return hi ? `${fmtBytes(+lo)} – ${fmtBytes(+hi)}` : `> ${fmtBytes(+lo)}`;
+}
+function closeGroup() {
+  state.view = "stats"; state.group = null; state.marked.clear();
+  document.title = "gmailfilter";
+  $("preview").classList.remove("show");
+  loadStats();
+}
+async function openPreview(m) {
+  const data = await api(`/api/message/${m.id}`);
+  const pv = $("preview");
+  pv.textContent = data.preview;
+  pv.classList.add("show");
+}
+
+// ---------- search ----------
+// For addr/domain/list/label the query runs server-side, so a sender outside
+// the loaded page is found. Debounced: a burst of keystrokes must not fire a
+// leaderboard aggregation per character.
+let searchTimer = 0;
+$("searchbox").addEventListener("input", e => {
+  state.search = e.target.value;
+  if (state.view !== "stats") return;
+  state.cursorIdx = 0;
+  clearTimeout(searchTimer);
+  if (state.tab === "size") { renderStats(); return; }
+  searchTimer = setTimeout(() => {
+    busy(true);
+    loadStats().finally(() => busy(false));
+  }, 200);
+});
+
+// ---------- regex rule ----------
+$("rulebox").addEventListener("keydown", async e => {
+  if (e.key !== "Enter") return;
+  const val = e.target.value.trim();
+  if (!val) return;
+  try {
+    await applyChanges([{ action: "exclude", kind: "rule", value: val }]);
+    e.target.value = "";
+    hint("rule added");
+  } catch (err) { hint(err.message); }
+});
+$("undo").addEventListener("click", undo);
+
+// ---------- help ----------
+function showHelp() {
+  $("overlay").innerHTML = `<div class="card">
+<button class="close" title="Esc">✕</button>
+<h2>Keyboard shortcuts</h2>
+<table>
+<tr><td><kbd>j</kbd> <kbd>k</kbd> <kbd>g</kbd> <kbd>G</kbd></td><td>move cursor down / up / top / bottom</td></tr>
+<tr><td><kbd>x</kbd> or <kbd>space</kbd></td><td>mark / unmark the row under the cursor</td></tr>
+<tr><td><kbd>a</kbd></td><td>mark all visible rows, or none if all are marked</td></tr>
+<tr><td><kbd>d</kbd></td><td>exclude: all marked rows, else the cursor row</td></tr>
+<tr><td><kbd>s</kbd></td><td>keep: all marked rows, else the cursor row; on a message it is a keep-exception that survives every rule</td></tr>
+<tr><td><kbd>m</kbd></td><td>toggle keep/exclude: all marked rows, else the cursor row</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>open group (stats view) or message preview (group view)</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>back to stats / close help</td></tr>
+<tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>switch tab: sender / domain / mailing list / label / size buckets</td></tr>
+<tr><td><kbd>/</kbd></td><td>search all groups (server-side, not just the loaded rows)</td></tr>
+<tr><td><kbd>u</kbd></td><td>undo last action</td></tr>
+<tr><td><kbd>?</kbd></td><td>show / hide this help</td></tr>
+<tr><td>rule box</td><td>type a regex + enter — exclude every message whose subject or sender matches</td></tr>
+</table></div>`;
+  $("overlay").classList.add("show");
+}
+$("overlay").addEventListener("click", e => {
+  if (e.target.closest(".close") || e.target === $("overlay")) $("overlay").classList.remove("show");
+});
+
+// ---------- boot ----------
+for (const b of $("tabs").children) b.addEventListener("click", () => setTab(b.dataset.tab));
+setTab("addr");
+loadHeader();
+</script>
+</body>
+</html>
